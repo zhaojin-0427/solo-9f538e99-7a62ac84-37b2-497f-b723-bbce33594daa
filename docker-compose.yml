@@ -1,0 +1,15 @@
+services:
+  license-service:
+    build: .
+    image: license-compliance:1.0.0
+    container_name: license-compliance
+    ports:
+      - "8000:8000"
+    environment:
+      APP_DATA_DIR: /data
+    volumes:
+      - license-data:/data
+    restart: unless-stopped
+
+volumes:
+  license-data:

@@ -1,0 +1,4 @@
+# 测试/本地开发额外依赖，镜像内不安装。
+-r requirements.txt
+httpx==0.29.0
+pytest==9.2.0
