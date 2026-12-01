@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app import spdx
 from app.database import get_db, init_db
 from app.models import Component, Manifest, RosterEntry, Trial
+from app.notices import router as notices_router
 from app.schemas import (
     ComponentCreate,
     ComponentOut,
@@ -43,10 +44,13 @@ app = FastAPI(
     description=(
         "录入随包分发组件的受限 SPDX 声明，按审批/禁用名单试算各组件选用的许可、"
         "全包最少待申请许可种类，并在补批后凭原试算签发合规清单。"
+        "另支持告知正文修订登记、交付登记、补寄回执与待补查询。"
     ),
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan,
 )
+
+app.include_router(notices_router)
 
 
 # --------------------------------------------------------------------------- 辅助函数
@@ -363,7 +367,7 @@ def issue_manifest(trial_id: int, db: Session = Depends(get_db)) -> IssueResult:
     db.add(manifest)
     try:
         db.commit()
-    except IntegrityError as exc:  # 并发下唯一约束兜底，仍返回原单。
+    except IntegrityError:  # 并发下唯一约束兜底，仍返回原单。
         db.rollback()
         existing = db.scalar(select(Manifest).where(Manifest.trial_id == trial_id))
         return IssueResult(

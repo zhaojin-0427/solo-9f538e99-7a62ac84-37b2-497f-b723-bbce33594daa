@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Integer, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
@@ -63,3 +63,78 @@ class Manifest(Base):
     trial_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     content: Mapped[dict] = mapped_column(JSON, nullable=False)
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class LicenseRevision(Base):
+    """许可证告知正文的登记修订号；同一许可证按递增序号登记（勘误即新修订号）。"""
+
+    __tablename__ = "license_revisions"
+    __table_args__ = (
+        UniqueConstraint("license_id", "revision", name="uq_license_revision"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    license_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class Delivery(Base):
+    """交付登记：交付单号、客户与已签发清单号，以及随包附上的各许可正文修订号。"""
+
+    __tablename__ = "deliveries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    delivery_no: Mapped[str] = mapped_column(
+        String(255), unique=True, nullable=False, index=True
+    )
+    customer: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    manifest_no: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    items: Mapped[list["DeliveryItem"]] = relationship(
+        back_populates="delivery",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class DeliveryItem(Base):
+    """交付单中某一许可证随包附上的正文修订号。"""
+
+    __tablename__ = "delivery_items"
+    __table_args__ = (
+        UniqueConstraint("delivery_id", "license_id", name="uq_delivery_item_license"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    delivery_id: Mapped[int] = mapped_column(
+        ForeignKey("deliveries.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    license_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    delivery: Mapped[Delivery] = relationship(back_populates="items")
+
+
+class SupplementReceipt(Base):
+    """补寄回执流水（只追加）。
+
+    迟到或重报的旧回执只留痕，不改写“已送达最高修订号”；后者由交付单与
+    全部回执按 (客户, 许可证) 取最大值得到，因此旧回执永远无法冲掉新版。
+    """
+
+    __tablename__ = "supplement_receipts"
+    __table_args__ = (
+        UniqueConstraint(
+            "customer", "license_id", "revision", name="uq_receipt_customer_license_rev"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    customer: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    license_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    delivered: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
